@@ -4,14 +4,16 @@ Run an opt-in 10× runtime hunt in an Amp repository thread. The goal is a measu
 
 ## Install on this machine
 
-Review [audit.ts](audit.ts) before loading it. For a pinned install, replace `main` with the reviewed commit ID.
+Clone this repository and review [audit.ts](audit.ts) at the revision you want to install. The tested Amp CLI rejects GitHub URLs in `amp plugins add`. From the reviewed checkout, place the file in Amp's user plugin directory and verify registration:
 
 ```sh
-amp plugins add --target system https://raw.githubusercontent.com/undivisible/audit/main/audit.ts
+mkdir -p "$HOME/.config/amp/plugins"
+cp -n audit.ts "$HOME/.config/amp/plugins/audit.ts"
+cmp audit.ts "$HOME/.config/amp/plugins/audit.ts" &&
 amp plugins list
 ```
 
-Amp calls the current user's `~/.config/amp/plugins` directory **system**. This does not install across machines or for a workspace. Reload configuration or restart an existing client. To remove, run `amp plugins remove --target system audit.ts`.
+The copy leaves an existing file alone. If `cmp` reports a difference, inspect that file before replacing it. Amp calls the current user's `~/.config/amp/plugins` directory **system**. This does not install across machines or for a workspace. Reload configuration or restart an existing client. To uninstall, move `audit.ts` out of that directory and reload.
 
 ## Run a hunt
 
