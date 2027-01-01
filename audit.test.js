@@ -15,11 +15,15 @@ function fixture() {
     return 42
   })
   const clear = spyOn(globalThis, 'clearInterval').mockImplementation(() => {})
-  audit({ registerCommand: (id, _, fn) => commands[id] = fn, on: (event, fn) => events[event] = fn,
+  const child = { id: 'T-helper', appendUserMessage: mock(async () => {}), cancel: mock(async () => {}) }
+  const createThread = mock(async () => child)
+  const getBuiltinAgent = mock(() => ({ createThread }))
+  audit({ getBuiltinAgent, registerCommand: (id, _, fn) => commands[id] = fn, on: (event, fn) => events[event] = fn,
     onDispose: fn => dispose = fn, registerTool: tool => execute = tool.execute })
   return { thread, messages, clear, dispose, start: () => commands.audit({ thread, ui }),
     stop: () => commands['audit-stop']({ thread, ui }), end: status => events['agent.end']({ thread, status }),
-    call: (action, fields = {}, target = thread) => execute({ action, ...fields }, { thread: target }),
+    child, createThread, getBuiltinAgent,
+    call: (action, fields = {}, target = thread) => execute({ action, ...fields }, { thread: target, signal: new AbortController().signal }),
     advance: async () => { now += 5400000; tick(); await Promise.resolve() } }
 }
 
@@ -56,6 +60,53 @@ test('matched measurements, independent ratings, assignment and review gate PR b
   expect(row.body.split('\n')[0]).toBe('10WH (10x Win Hunt)')
   expect(row.speedup).toBe(10)
   expect(row.pr).toBe(pr.pr)
+})
+
+const smaller = { id: 'icons', baselineMs: 45, protocol: 'median of 7', evidence: 'base trace abc', win: 'medium', risk: 'low' }
+const dispatch = { id: smaller.id, runner: 'approved', worktree: '/trees/icons', fix: 'Avoid redundant icon decoding' }
+
+test('a helpful fix gets one low-cost runner thread and remains visible until cancellation', async () => {
+  const f = fixture()
+  await f.start()
+  await expect(f.call('helpful', dispatch)).rejects.toThrow('baseline')
+  await f.call('baseline', smaller)
+  await expect(f.call('assign', { ...dispatch, owner: 'other' })).rejects.toThrow('helpful')
+  await expect(f.call('helpful', { ...dispatch, runner: '' })).rejects.toThrow('runner')
+  await expect(f.call('helpful', { ...dispatch, worktree: '.' })).rejects.toThrow('absolute')
+  const pending = f.call('helpful', dispatch)
+  await expect(f.call('helpful', dispatch)).rejects.toThrow('distinct')
+  await pending
+  expect(f.getBuiltinAgent).toHaveBeenCalledWith('openai/gpt-6.1-terra')
+  expect(f.createThread).toHaveBeenCalledTimes(1)
+  expect(f.createThread).toHaveBeenCalledWith({ executor: { type: 'runner', id: 'approved' }, parentThreadID: 'T-test', features: [], show: false })
+  const message = f.child.appendUserMessage.mock.calls[0][0].content
+  for (const part of [dispatch.worktree, dispatch.fix, smaller.protocol, smaller.evidence, '45', 'T-test']) expect(message).toContain(part)
+  expect(JSON.parse(await f.call('status')).ranking[0].helper.url).toBe('https://ampcode.com/threads/T-helper')
+  await f.stop()
+  expect(f.child.cancel).toHaveBeenCalledTimes(1)
+})
+
+test('reserve the main hunt for 10x and never duplicate ambiguous deliveries', async () => {
+  const f = fixture()
+  await f.start()
+  await f.call('baseline', { ...smaller, win: 'high' })
+  await expect(f.call('helpful', dispatch)).rejects.toThrow('assign')
+  await f.call('rate', { id: smaller.id, win: 'low', risk: 'medium' })
+  f.child.appendUserMessage.mockRejectedValueOnce(Error('lost response'))
+  await expect(f.call('helpful', dispatch)).rejects.toThrow('T-helper')
+  await expect(f.call('helpful', dispatch)).rejects.toThrow('distinct')
+  expect(f.createThread).toHaveBeenCalledTimes(1)
+})
+
+test('a cancelled launch never sends work to a late child', async () => {
+  const f = fixture()
+  await f.start()
+  await f.call('baseline', smaller)
+  const pending = f.call('helpful', dispatch)
+  f.end('cancelled')
+  await expect(pending).rejects.toThrow('stopped')
+  expect(f.child.appendUserMessage).not.toHaveBeenCalled()
+  expect(f.child.cancel).toHaveBeenCalledTimes(1)
 })
 
 test('only stalled idle waits receive the exact message, once per wait', async () => {
