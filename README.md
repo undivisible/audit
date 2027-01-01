@@ -21,7 +21,13 @@ Open a dedicated, idle thread in the target checkout on an authorized runner. Se
 
 Ask the coordinator to show `audit_board` status for the current ranking. Rows sort by win (high first), then risk (low first), then baseline milliseconds (largest first). Both ratings use high, medium or low. Estimates precede verification. A measured 10× or better defaults to high; smaller verified gains default to medium. The coordinator can revise ratings with `rate`.
 
-Select **Audit: Stop** to clear monitoring and send a cancellation request to the coordinator. Confirm workers have stopped before reusing worktrees. This command doesn't kill external processes or delete branches. The final report belongs in the thread because the board is in memory.
+Select **Audit: Stop** to clear monitoring and request cancellation of the coordinator's hunt and its helpful-fix threads. Confirm workers have stopped before reusing worktrees. This command doesn't kill external processes or delete branches. The final report belongs in the thread because the board is in memory.
+
+## Helpful fixes below 10×
+
+The coordinator reports smaller opportunities separately with their impact, baseline and risk. After recording a medium or low win, it prepares an isolated Git worktree on an authorized runner and calls `audit_board` with `action: helpful`, `id`, `fix`, `runner` and `worktree`. The plugin starts a separate **GPT-6.1 Terra** thread per fix without inherited premium features. These threads incur model usage. The ranking links each thread while the main hunt continues. An existing worker that measures less than 10× keeps its fix.
+
+Amp's plugin thread API selects a runner, not a working directory. The worker must verify the supplied absolute worktree path and measured revision before editing. It sends results back to the coordinator for the same verification and PR gates. If the model, runner or checkout is unavailable, report the blocker. There is no automatic fallback. If message delivery is uncertain, inspect the linked thread instead of creating another one.
 
 ## What runs where
 
